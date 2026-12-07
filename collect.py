@@ -21,6 +21,15 @@ from pathlib import Path
 
 # Pricing per 1M tokens (USD)
 MODEL_PRICING = {
+    # Most specific first: get_pricing() returns the first key found inside the model ID.
+    # Claude Code writes 1-hour cache entries, billed at 2x the input price (5-minute writes are 1.25x).
+    # Cache reads are 0.025x input on Fable 5.2 and 0.05x on Opus/Sonnet 5.5, not the usual 0.1x.
+    # Source: https://platform.claude.com/docs/en/about-claude/pricing (checked 2026-12-07).
+    "fable-5-2":           {"input": 8.0,  "output": 40.0, "cache_read": 0.20, "cache_create": 16.0},
+    "opus-5-5":            {"input": 4.0,  "output": 20.0, "cache_read": 0.20, "cache_create": 8.0},
+    "sonnet-5-5":          {"input": 2.0,  "output": 10.0, "cache_read": 0.10, "cache_create": 4.0},
+    # Haiku 5.5 prompts over 100k tokens cost 5x these rates; this uses the up-to-100k tier.
+    "haiku-5-5":           {"input": 0.10, "output": 0.50, "cache_read": 0.01, "cache_create": 0.20},
     "opus-4-6":            {"input": 15.0, "output": 75.0, "cache_read": 1.5,  "cache_create": 18.75},
     "opus-4-20250514":     {"input": 15.0, "output": 75.0, "cache_read": 1.5,  "cache_create": 18.75},
     "opus-4-5-20251101":   {"input": 15.0, "output": 75.0, "cache_read": 1.5,  "cache_create": 18.75},
@@ -44,6 +53,7 @@ def friendly_model(model):
     if "opus-4-" in model:    return "Opus 4"
     if "sonnet-4-6" in model: return "Sonnet 4.6"
     if "sonnet-4-" in model:  return "Sonnet 4"
+    if "haiku-5-5" in model:  return "Haiku 5.5"
     if "haiku" in model:      return "Haiku 4.5"
     return model
 
@@ -109,6 +119,8 @@ def parse_sessions(data_dir):
     total_files = len(all_files)
     processed = 0
 
+    seen = set()  # Claude Code writes one line per content block, each repeating the same usage
+
     for fpath in all_files:
         proj = project_name_from_path(fpath)
         try:
@@ -126,6 +138,11 @@ def parse_sessions(data_dir):
                         continue
 
                     message = msg.get("message", {})
+                    key = (message.get("id"), msg.get("requestId"))
+                    if message.get("id"):
+                        if key in seen:
+                            continue
+                        seen.add(key)
                     usage = message.get("usage", {})
                     model = message.get("model", "unknown")
                     timestamp = msg.get("timestamp", "")
@@ -198,8 +215,8 @@ def parse_sessions(data_dir):
                     if session_id:
                         pt["sessions"].add(session_id)
 
-        except Exception:
-            pass
+        except Exception as e:
+            print(f"  skipped {fpath}: {e}")
 
         processed += 1
         if processed % 100 == 0:

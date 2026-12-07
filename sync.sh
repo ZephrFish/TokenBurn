@@ -19,6 +19,7 @@ python3 collect.py "$@"
 # Stage and push
 MACHINE=$(hostname -s 2>/dev/null | tr '[:upper:]' '[:lower:]' || echo "unknown")
 # Allow override from args
+prev=""
 for arg in "$@"; do
   if [ "$prev" = "--name" ] 2>/dev/null; then MACHINE="$arg"; fi
   prev="$arg"
